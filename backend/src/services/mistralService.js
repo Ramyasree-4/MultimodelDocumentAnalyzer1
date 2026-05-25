@@ -1,4 +1,5 @@
-import { Mistral } from "@mistralai/mistralai";
+import { ChatMistralAI } from "@langchain/mistralai";
+import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 
 const model = process.env.MISTRAL_MODEL || "mistral-large-latest";
 
@@ -9,7 +10,11 @@ function getClient() {
     throw error;
   }
 
-  return new Mistral({ apiKey: process.env.MISTRAL_API_KEY });
+  return new ChatMistralAI({
+    apiKey: process.env.MISTRAL_API_KEY,
+    model,
+    temperature: 0.2,
+  });
 }
 
 function limitContext(text = "") {
@@ -27,7 +32,6 @@ function parseJsonResponse(content) {
 
 function toStringArray(value) {
   if (!Array.isArray(value)) return [];
-
   return value
     .map((item) => {
       if (typeof item === "string") return item;
@@ -53,7 +57,7 @@ function normalizeSummary(value, fallbackText = "") {
     summary: toStringValue(value?.summary, fallbackText),
     detailedSummary: toStringValue(value?.detailedSummary, value?.summary || fallbackText),
     keyPoints: toStringArray(value?.keyPoints),
-    importantQuotes: toStringArray(value?.importantQuotes)
+    importantQuotes: toStringArray(value?.importantQuotes),
   };
 }
 
@@ -66,70 +70,39 @@ function normalizeInsights(value) {
     importantDates: toStringArray(value?.importantDates),
     actionItems: toStringArray(value?.actionItems),
     risks: toStringArray(value?.risks),
-    category: toStringValue(value?.category, "General")
+    category: toStringValue(value?.category, "General"),
   };
 }
 
-async function complete(messages, responseFormat = "text") {
-  const client = getClient();
-  const result = await client.chat.complete({
-    model,
-    messages,
-    temperature: 0.2,
-    responseFormat: responseFormat === "json" ? { type: "json_object" } : undefined
-  });
-
-  return result.choices?.[0]?.message?.content || "";
+async function complete(systemPrompt, userPrompt) {
+  const llm = getClient();
+  const messages = [
+    new SystemMessage(systemPrompt),
+    new HumanMessage(userPrompt),
+  ];
+  const response = await llm.invoke(messages);
+  return response.content || "";
 }
 
 export async function generateSummary(documentText) {
   const content = await complete(
-    [
-      {
-        role: "system",
-        content:
-          "You summarize documents for researchers and professionals. Return strict JSON with summary, detailedSummary, keyPoints, and importantQuotes."
-      },
-      {
-        role: "user",
-        content: `Analyze this document and return JSON only:\n\n${limitContext(documentText)}`
-      }
-    ],
-    "json"
+    "You summarize documents for researchers and professionals. Return strict JSON with summary, detailedSummary, keyPoints, and importantQuotes.",
+    `Analyze this document and return JSON only:\n\n${limitContext(documentText)}`
   );
-
   return normalizeSummary(parseJsonResponse(content), content);
 }
 
 export async function generateInsights(documentText) {
   const content = await complete(
-    [
-      {
-        role: "system",
-        content:
-          "Extract document intelligence. Return strict JSON with keywords, topics, entities, sentiment, importantDates, actionItems, risks, and category."
-      },
-      {
-        role: "user",
-        content: `Extract insights from this document and return JSON only:\n\n${limitContext(documentText)}`
-      }
-    ],
-    "json"
+    "Extract document intelligence. Return strict JSON with keywords, topics, entities, sentiment, importantDates, actionItems, risks, and category.",
+    `Extract insights from this document and return JSON only:\n\n${limitContext(documentText)}`
   );
-
   return normalizeInsights(parseJsonResponse(content));
 }
 
 export async function answerQuestion(documentText, question) {
-  return complete([
-    {
-      role: "system",
-      content:
-        "Answer only from the provided document. If the document does not contain enough information, say exactly: The document does not contain enough information to answer that."
-    },
-    {
-      role: "user",
-      content: `Document:\n${limitContext(documentText)}\n\nQuestion: ${question}`
-    }
-  ]);
+  return complete(
+    "Answer only from the provided document. If the document does not contain enough information, say exactly: The document does not contain enough information to answer that.",
+    `Document:\n${limitContext(documentText)}\n\nQuestion: ${question}`
+  );
 }
