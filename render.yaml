@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: multimodal-document-analyzer-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: PORT
+        value: 5000
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: MISTRAL_MODEL
+        value: mistral-large-latest
+      - key: UPLOAD_DIR
+        value: src/uploads
+      - key: CLIENT_URL
+        sync: false
